@@ -1,0 +1,12 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# 下載的股票資料
+data/
+
+# 環境設定（FinMind token 等）
+.env
