@@ -25,6 +25,17 @@ def download(
     回傳以日期為索引的 DataFrame，欄位：open, high, low, close, volume。
     若上市（.TW）查不到資料，會自動改試上櫃（.TWO）。
     """
+    return download_resolved(symbol, start, end, market, auto_adjust)[0]
+
+
+def download_resolved(
+    symbol: str,
+    start: str | None = None,
+    end: str | None = None,
+    market: str = "twse",
+    auto_adjust: bool = True,
+) -> tuple[pd.DataFrame, str]:
+    """同 download()，另外回傳實際抓到資料的 Yahoo 代號（供快取記住市場別）。"""
     import yfinance as yf
 
     yahoo_symbol = to_yahoo_symbol(symbol, market=market)
@@ -32,8 +43,11 @@ def download(
 
     # 沒帶後綴且 .TW 查無資料時，改試上櫃市場
     if df.empty and yahoo_symbol.endswith(".TW") and "." not in symbol:
-        df = _fetch(yf, to_yahoo_symbol(symbol, market="tpex"), start, end, auto_adjust)
-    return df
+        tpex_symbol = to_yahoo_symbol(symbol, market="tpex")
+        tpex_df = _fetch(yf, tpex_symbol, start, end, auto_adjust)
+        if not tpex_df.empty:
+            return tpex_df, tpex_symbol
+    return df, yahoo_symbol
 
 
 def _fetch(yf, yahoo_symbol: str, start, end, auto_adjust) -> pd.DataFrame:

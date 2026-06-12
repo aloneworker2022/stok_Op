@@ -26,7 +26,16 @@ pip install -r requirements.txt
 # 用 yfinance 下載台積電、鴻海日線（預設來源），存到 data/
 python download.py 2330 2317 --start 2021-01-01
 
-# 上櫃股票加 .TWO 後綴（yfinance 來源沒加也會自動嘗試）
+# 之後每天重跑同樣指令即可「增量更新」：只補缺少的日期，不重抓已有的
+python download.py 2330 2317 --start 2021-01-01
+
+# 把 --start 提早會自動往前補歷史資料
+python download.py 2330 --start 2015-01-01
+
+# 除權息後建議整段重抓（還原股價整段會變）
+python download.py 2330 --start 2021-01-01 --full
+
+# 上櫃股票加 .TWO 後綴（yfinance 來源沒加也會自動嘗試，並記住結果）
 python download.py 5483.TWO --start 2023-01-01
 
 # 改用證交所官方 API（逐月抓、速度較慢）
@@ -35,6 +44,15 @@ python download.py 2330 --source twse --start 2026-01-01
 # 改用 FinMind（建議先註冊取得 token：export FINMIND_TOKEN=你的token）
 python download.py 2330 --source finmind --start 2021-01-01
 ```
+
+### 增量更新原理
+
+每個 CSV 旁有一個 `.meta.json`（例如 `data/2330_yfinance.meta.json`）記錄：
+
+- **已涵蓋的日期範圍**：「涵蓋」不等於「有資料」——連假、週末抓過一次確認沒資料後就不會再重抓。更新時只下載涵蓋範圍之外的區段（往前補歷史、往後補新資料），合併去重後存回。涵蓋範圍最多只記到昨天，所以盤中先跑過、收盤後再跑也不會漏掉當天資料。
+- **已確認的 Yahoo 代號**：上櫃股第一次會自動嘗試 `.TW` → `.TWO`，成功後記住，之後直接使用不再重試。
+
+若懷疑資料有問題（例如除權息後還原股價變動），用 `--full` 整段重建。
 
 輸出為 CSV，存在 `data/` 下，例如 `data/2330_yfinance.csv`，欄位統一為：
 
@@ -61,14 +79,15 @@ chips = finmind_source.download(
 ```
 stock_data/
 ├── symbols.py          # 台股代號處理（.TW / .TWO）
+├── storage.py          # CSV 快取與增量更新（.meta.json 涵蓋範圍）
 ├── yfinance_source.py  # Yahoo Finance 來源
 ├── twse_source.py      # 證交所官方 API 來源
 └── finmind_source.py   # FinMind 來源
-download.py             # CLI 入口
+download.py             # CLI 入口（增量更新）
 ```
 
 ## 下一步規劃
 
-1. 增量更新（只補下載缺少的日期）與本地快取（SQLite / Parquet）
+1. ~~增量更新（只補下載缺少的日期）與本地快取~~ ✅ 已完成
 2. 技術指標計算（MA、KD、RSI、MACD、布林通道）
 3. AI 模型訓練資料集產生（特徵工程 + 標籤）
