@@ -74,6 +74,42 @@ chips = finmind_source.download(
 )
 ```
 
+## 技術指標與 K 線型態
+
+下載好日線資料後，用 `features.py` 透過 **TA-Lib** 算出技術指標與 K 線型態，
+輸出成 `*_features.csv` 給 AI 特徵工程使用。
+
+```bash
+# 先下載，再產生特徵（讀 data/2330_yfinance.csv → data/2330_yfinance_features.csv）
+python download.py 2330 --start 2021-01-01
+python features.py 2330 --start 2021-01-01
+
+# 只算技術指標、不含 K 線型態
+python features.py 2330 --no-patterns
+
+# 直接指定輸入 CSV，並印出最近出現的 K 線型態
+python features.py --csv data/2330_yfinance.csv --show-patterns
+```
+
+- **技術指標**：均線 `ma/ema{5,10,20,60}`、`rsi{6,12,24}`、KD（`kd_k`/`kd_d`，台股慣用 9,3,3）、
+  MACD（`macd`/`macd_signal`/`macd_hist`）、布林通道（`bb_upper`/`bb_mid`/`bb_lower`）、
+  `atr14`、量能均線 `vol_ma{5,20}`。
+- **K 線型態**：TA-Lib 全部 61 種型態（`cdl_` 開頭欄位），值為 `+100`（看漲）/ `-100`（看跌）/ `0`（未出現）。
+
+也可在 Python 中直接使用：
+
+```python
+from stock_data import indicators, storage
+
+df = storage.load("data/2330_yfinance.csv")
+feat = indicators.build_features(df)              # 指標 + 61 種型態
+signals = indicators.describe_patterns(feat)      # 整理成「哪天出現哪些型態」（中文）
+```
+
+> **安裝提醒**：TA-Lib 需要底層 C 函式庫。近期 PyPI 已提供內含 C 函式庫的預編譯
+> wheel，多數環境 `pip install TA-Lib` 即可；若失敗請參考
+> [ta-lib-python](https://github.com/TA-Lib/ta-lib-python) 安裝 C 函式庫。
+
 ## 專案結構
 
 ```
@@ -82,12 +118,14 @@ stock_data/
 ├── storage.py          # CSV 快取與增量更新（.meta.json 涵蓋範圍）
 ├── yfinance_source.py  # Yahoo Finance 來源
 ├── twse_source.py      # 證交所官方 API 來源
-└── finmind_source.py   # FinMind 來源
-download.py             # CLI 入口（增量更新）
+├── finmind_source.py   # FinMind 來源
+└── indicators.py       # 技術指標與 K 線型態（TA-Lib）
+download.py             # CLI 入口（下載，增量更新）
+features.py             # CLI 入口（技術指標 / K 線型態資料集）
 ```
 
 ## 下一步規劃
 
 1. ~~增量更新（只補下載缺少的日期）與本地快取~~ ✅ 已完成
-2. 技術指標計算（MA、KD、RSI、MACD、布林通道）
+2. ~~技術指標計算（MA、KD、RSI、MACD、布林通道）+ K 線型態辨識~~ ✅ 已完成
 3. AI 模型訓練資料集產生（特徵工程 + 標籤）

@@ -6,6 +6,7 @@
 - FinMind
 """
 
+from stock_data import indicators
 from stock_data.symbols import normalize_symbol, to_yahoo_symbol
 
-__all__ = ["normalize_symbol", "to_yahoo_symbol"]
+__all__ = ["normalize_symbol", "to_yahoo_symbol", "indicators"]
