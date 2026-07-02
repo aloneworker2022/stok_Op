@@ -1,6 +1,6 @@
 # stok_Op — 台股 AI 分析專案
 
-股票分析 / AI 學習 / 技術分析專案。第一步：**台股資料下載模組**。
+股票分析 / AI 學習 / 技術分析專案。已完成：**資料下載** → **技術指標 / K 線型態** → **網頁版操作介面**。
 
 ## 台股資料來源比較
 
@@ -110,22 +110,48 @@ signals = indicators.describe_patterns(feat)      # 整理成「哪天出現哪�
 > wheel，多數環境 `pip install TA-Lib` 即可；若失敗請參考
 > [ta-lib-python](https://github.com/TA-Lib/ta-lib-python) 安裝 C 函式庫。
 
+## 網頁版（Streamlit）
+
+用瀏覽器操作全部功能：下載/更新資料、計算指標與型態、看互動式 K 線圖與訊號表。
+
+```bash
+pip install -r requirements.txt
+streamlit run app.py
+# 瀏覽器自動開啟 http://localhost:8501
+```
+
+Win10 也是同樣兩行指令即可啟動。介面提供：
+
+- **左側控制面板**：輸入股票代號 / 選資料來源 / 起訖日期，一鍵下載或增量更新（`--full` 可整段重抓）。
+- **互動 K 線圖**：蠟燭圖 + 均線疊圖 + 布林通道 + 成交量，並在圖上標記 K 線型態（▲ 看漲 / ▼ 看跌）。
+- **指標副圖**：KD、RSI、MACD 與 K 線對齊。
+- **型態訊號表**：列出近期「哪天出現哪些型態」（中文）。
+- **特徵資料**：可預覽並下載完整 `*_features.csv`。
+
+> 網頁層與後續 AI 模型（TensorFlow/Keras、PyTorch、RL、LLM 皆可）互相獨立——
+> 模型只需讀取 `*_features.csv`，不影響此介面。
+
 ## 專案結構
 
 ```
 stock_data/
 ├── symbols.py          # 台股代號處理（.TW / .TWO）
 ├── storage.py          # CSV 快取與增量更新（.meta.json 涵蓋範圍）
+├── updater.py          # 下載／增量更新共用邏輯（CLI 與網頁共用）
 ├── yfinance_source.py  # Yahoo Finance 來源
 ├── twse_source.py      # 證交所官方 API 來源
 ├── finmind_source.py   # FinMind 來源
 └── indicators.py       # 技術指標與 K 線型態（TA-Lib）
+webapp/
+└── charts.py           # Plotly K 線圖／指標副圖（純函式）
 download.py             # CLI 入口（下載，增量更新）
 features.py             # CLI 入口（技術指標 / K 線型態資料集）
+app.py                  # 網頁版入口（streamlit run app.py）
 ```
 
 ## 下一步規劃
 
 1. ~~增量更新（只補下載缺少的日期）與本地快取~~ ✅ 已完成
 2. ~~技術指標計算（MA、KD、RSI、MACD、布林通道）+ K 線型態辨識~~ ✅ 已完成
-3. AI 模型訓練資料集產生（特徵工程 + 標籤）
+3. ~~網頁版操作介面（Streamlit + Plotly）~~ ✅ 已完成
+4. AI 模型訓練資料集產生（特徵工程 + 標籤）與模型（LSTM / RL / LLM）
