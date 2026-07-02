@@ -69,7 +69,8 @@ def _build_one(in_path: Path, patterns: bool, show: bool) -> None:
     if df.empty:
         raise FileNotFoundError(f"找不到或空的輸入檔，請先用 download.py 下載：{in_path}")
 
-    feat = indicators.build_features(df, patterns=patterns)
+    config = indicators.FeatureConfig(patterns=None if patterns else ())
+    feat = indicators.build_features(df, config)
     out_path = in_path.with_name(in_path.stem + "_features.csv")
     feat.to_csv(out_path, encoding="utf-8-sig")
     print(f"{in_path.name}：{len(feat)} 筆 × {feat.shape[1]} 欄 → {out_path}")

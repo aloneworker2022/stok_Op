@@ -91,18 +91,23 @@ python features.py 2330 --no-patterns
 python features.py --csv data/2330_yfinance.csv --show-patterns
 ```
 
-- **技術指標**：均線 `ma/ema{5,10,20,60}`、`rsi{6,12,24}`、KD（`kd_k`/`kd_d`，台股慣用 9,3,3）、
-  MACD（`macd`/`macd_signal`/`macd_hist`）、布林通道（`bb_upper`/`bb_mid`/`bb_lower`）、
-  `atr14`、量能均線 `vol_ma{5,20}`。
-- **K 線型態**：TA-Lib 全部 61 種型態（`cdl_` 開頭欄位），值為 `+100`（看漲）/ `-100`（看跌）/ `0`（未出現）。
+- **技術指標**：均線 `ma/ema`、`rsi`、KD（`kd_k`/`kd_d`）、MACD、布林通道、`atr`、量能均線。
+  週期全部可透過 `FeatureConfig` 自訂。
+- **K 線型態**：TA-Lib 全部 61 種型態（`cdl_` 開頭欄位），值為 `+100`（看漲）/ `-100`（看跌）/ `0`（未出現）；可指定只算其中幾種。
 
-也可在 Python 中直接使用：
+參數可自訂，也可在 Python 中直接使用：
 
 ```python
 from stock_data import indicators, storage
 
 df = storage.load("data/2330_yfinance.csv")
-feat = indicators.build_features(df)              # 指標 + 61 種型態
+
+# 自訂參數：MA 只算 5/50、KD 週期 20、只納入三白兵與三烏鴉
+cfg = indicators.FeatureConfig(
+    ma_periods=(5, 50), kd=(20, 3, 3),
+    patterns=("CDL3WHITESOLDIERS", "CDL3BLACKCROWS"),
+)
+feat = indicators.build_features(df, cfg)         # patterns=None → 全部 61 種
 signals = indicators.describe_patterns(feat)      # 整理成「哪天出現哪些型態」（中文）
 ```
 
@@ -110,9 +115,10 @@ signals = indicators.describe_patterns(feat)      # 整理成「哪天出現哪�
 > wheel，多數環境 `pip install TA-Lib` 即可；若失敗請參考
 > [ta-lib-python](https://github.com/TA-Lib/ta-lib-python) 安裝 C 函式庫。
 
-## 網頁版（Streamlit）
+## 網頁版：AI 特徵資料集產生器（Streamlit）
 
-用瀏覽器操作全部功能：下載/更新資料、計算指標與型態、看互動式 K 線圖與訊號表。
+用瀏覽器**設定技術參數、挑選 K 線型態、產生給 AI 用的特徵資料集並檢視資料**。
+專注在資料集本身，不畫線圖。
 
 ```bash
 pip install -r requirements.txt
@@ -122,11 +128,11 @@ streamlit run app.py
 
 Win10 也是同樣兩行指令即可啟動。介面提供：
 
-- **左側控制面板**：輸入股票代號 / 選資料來源 / 起訖日期，一鍵下載或增量更新（`--full` 可整段重抓）。
-- **互動 K 線圖**：蠟燭圖 + 均線疊圖 + 布林通道 + 成交量，並在圖上標記 K 線型態（▲ 看漲 / ▼ 看跌）。
-- **指標副圖**：KD、RSI、MACD 與 K 線對齊。
-- **型態訊號表**：列出近期「哪天出現哪些型態」（中文）。
-- **特徵資料**：可預覽並下載完整 `*_features.csv`。
+- **資料**：輸入股票代號 / 選資料來源 / 起訖日期，一鍵下載或增量更新（`--full` 可整段重抓）。
+- **技術指標參數**：自由設定 MA 均線週期（5~240）、KD 週期（4~60）與平滑、RSI 週期、
+  MACD、布林通道、ATR 等。
+- **K 線型態挑選**：用中文勾選要納入資料集的型態（三白兵、三烏鴉、晨星、夜星、吞噬…），可一鍵全選 61 種。
+- **檢視資料**：即時看特徵資料表、各型態出現次數統計，並下載完整 `*_features.csv`。
 
 > 網頁層與後續 AI 模型（TensorFlow/Keras、PyTorch、RL、LLM 皆可）互相獨立——
 > 模型只需讀取 `*_features.csv`，不影響此介面。
@@ -141,17 +147,15 @@ stock_data/
 ├── yfinance_source.py  # Yahoo Finance 來源
 ├── twse_source.py      # 證交所官方 API 來源
 ├── finmind_source.py   # FinMind 來源
-└── indicators.py       # 技術指標與 K 線型態（TA-Lib）
-webapp/
-└── charts.py           # Plotly K 線圖／指標副圖（純函式）
+└── indicators.py       # 技術指標與 K 線型態（TA-Lib，參數可設定）
 download.py             # CLI 入口（下載，增量更新）
 features.py             # CLI 入口（技術指標 / K 線型態資料集）
-app.py                  # 網頁版入口（streamlit run app.py）
+app.py                  # 網頁版入口：AI 特徵資料集產生器（streamlit run app.py）
 ```
 
 ## 下一步規劃
 
 1. ~~增量更新（只補下載缺少的日期）與本地快取~~ ✅ 已完成
 2. ~~技術指標計算（MA、KD、RSI、MACD、布林通道）+ K 線型態辨識~~ ✅ 已完成
-3. ~~網頁版操作介面（Streamlit + Plotly）~~ ✅ 已完成
+3. ~~網頁版：AI 特徵資料集產生器（Streamlit，參數設定 + 型態挑選 + 資料檢視）~~ ✅ 已完成
 4. AI 模型訓練資料集產生（特徵工程 + 標籤）與模型（LSTM / RL / LLM）

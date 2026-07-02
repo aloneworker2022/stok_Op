@@ -1,57 +1,111 @@
-"""技術指標與 K 線型態（TA-Lib）。
+"""技術指標與 K 線型態（TA-Lib）——參數可設定、型態可挑選。
 
-把 storage 讀進來的日線資料（欄位 open/high/low/close/volume）加上常用技術
-指標與 TA-Lib 的 61 種 K 線型態，產生給 AI 特徵工程用的資料集。
+把 storage 讀進來的日線資料（欄位 open/high/low/close/volume）依設定算出技術
+指標與選定的 K 線型態，產生給 AI 特徵工程用的資料集（*_features.csv）。
 
-指標預設涵蓋 README 規劃的：MA、KD、RSI、MACD、布林通道，另補上
-成交量均線與 ATR。K 線型態直接用 TA-Lib 的 Pattern Recognition（CDL 系列），
-每個型態輸出 -100 / 0 / +100（看跌 / 無 / 看漲），欄位名為 cdl_ 開頭。
+用 FeatureConfig 控制所有參數（MA/EMA/RSI/KD/MACD/布林/ATR/量能均線週期，
+以及要納入哪些 K 線型態）。K 線型態每欄輸出 -100 / 0 / +100（看跌 / 無 / 看漲）。
 
-用法：
     from stock_data import indicators
-    feat = indicators.build_features(df)          # 指標 + 型態
-    feat = indicators.build_features(df, patterns=False)  # 只要指標
+    cfg = indicators.FeatureConfig(ma_periods=(5, 20, 50), kd=(9, 3, 3))
+    feat = indicators.build_features(df, cfg)
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import numpy as np
 import pandas as pd
 
-# 台股常用週期：5 週線、10 雙週、20 月線、60 季線
-MA_PERIODS = (5, 10, 20, 60)
-RSI_PERIODS = (6, 12, 24)
-VOL_MA_PERIODS = (5, 20)
-
-# 常見 K 線型態的中文名稱（TA-Lib 函式名 → 中文），供 describe_patterns 使用。
-# 未列出的型態仍會照樣計算，只是沒有中文對照。
+# 61 種 TA-Lib K 線型態的中文名稱（TA-Lib 函式名 → 中文）。
 PATTERN_ZH = {
+    "CDL2CROWS": "兩隻烏鴉",
+    "CDL3BLACKCROWS": "三隻烏鴉（黑三兵）",
+    "CDL3INSIDE": "三內部上升/下降",
+    "CDL3LINESTRIKE": "三線打擊",
+    "CDL3OUTSIDE": "三外部上升/下降",
+    "CDL3STARSINSOUTH": "南方三星",
+    "CDL3WHITESOLDIERS": "紅三兵（三白兵）",
+    "CDLABANDONEDBABY": "棄嬰",
+    "CDLADVANCEBLOCK": "前進阻擋（大敵當前）",
+    "CDLBELTHOLD": "捉腰帶線",
+    "CDLBREAKAWAY": "脫離",
+    "CDLCLOSINGMARUBOZU": "收盤光頭光腳",
+    "CDLCONCEALBABYSWALL": "藏嬰吞沒",
+    "CDLCOUNTERATTACK": "反擊線",
+    "CDLDARKCLOUDCOVER": "烏雲罩頂",
     "CDLDOJI": "十字線",
     "CDLDOJISTAR": "星形十字",
     "CDLDRAGONFLYDOJI": "蜻蜓十字（T 字線）",
+    "CDLENGULFING": "吞噬",
+    "CDLEVENINGDOJISTAR": "夜星十字",
+    "CDLEVENINGSTAR": "夜星",
+    "CDLGAPSIDESIDEWHITE": "跳空並列陽線",
     "CDLGRAVESTONEDOJI": "墓碑十字",
     "CDLHAMMER": "槌子",
-    "CDLINVERTEDHAMMER": "倒槌子",
     "CDLHANGINGMAN": "吊人",
-    "CDLSHOOTINGSTAR": "流星",
-    "CDLENGULFING": "吞噬",
     "CDLHARAMI": "母子（孕育）",
     "CDLHARAMICROSS": "母子十字",
-    "CDLMORNINGSTAR": "晨星",
-    "CDLEVENINGSTAR": "夜星",
+    "CDLHIGHWAVE": "高浪線（長腳）",
+    "CDLHIKKAKE": "陷阱（Hikkake）",
+    "CDLHIKKAKEMOD": "修正陷阱",
+    "CDLHOMINGPIGEON": "家鴿",
+    "CDLIDENTICAL3CROWS": "相同三烏鴉",
+    "CDLINNECK": "頸內線",
+    "CDLINVERTEDHAMMER": "倒槌子",
+    "CDLKICKING": "反衝形態",
+    "CDLKICKINGBYLENGTH": "反衝形態（依長判斷）",
+    "CDLLADDERBOTTOM": "梯底",
+    "CDLLONGLEGGEDDOJI": "長腳十字",
+    "CDLLONGLINE": "長實體",
+    "CDLMARUBOZU": "光頭光腳",
+    "CDLMATCHINGLOW": "相同低價",
+    "CDLMATHOLD": "鋪墊",
     "CDLMORNINGDOJISTAR": "晨星十字",
-    "CDLEVENINGDOJISTAR": "夜星十字",
-    "CDL3WHITESOLDIERS": "紅三兵",
-    "CDL3BLACKCROWS": "黑三兵（三隻烏鴉）",
+    "CDLMORNINGSTAR": "晨星",
+    "CDLONNECK": "頸上線",
     "CDLPIERCING": "貫穿線",
-    "CDLDARKCLOUDCOVER": "烏雲罩頂",
-    "CDLMARUBOZU": "光頭光腳（實體 K）",
+    "CDLRICKSHAWMAN": "黃包車伕（長腳十字）",
+    "CDLRISEFALL3METHODS": "上升/下降三法",
+    "CDLSEPARATINGLINES": "分離線",
+    "CDLSHOOTINGSTAR": "流星",
+    "CDLSHORTLINE": "短實體",
     "CDLSPINNINGTOP": "紡錘線",
-    "CDL3INSIDE": "三內部上升/下降",
-    "CDL3OUTSIDE": "三外部上升/下降",
-    "CDLABANDONEDBABY": "棄嬰",
-    "CDLTASUKIGAP": "跳空並排",
+    "CDLSTALLEDPATTERN": "停滯形態",
+    "CDLSTICKSANDWICH": "條形三明治",
+    "CDLTAKURI": "探水竿（長下影十字）",
+    "CDLTASUKIGAP": "跳空並列",
+    "CDLTHRUSTING": "插入線",
+    "CDLTRISTAR": "三星",
+    "CDLUNIQUE3RIVER": "奇特三川床",
+    "CDLUPSIDEGAP2CROWS": "向上跳空兩烏鴉",
+    "CDLXSIDEGAP3METHODS": "跳空三法",
 }
+
+# UI 預設勾選的常見型態（func 名）。
+DEFAULT_PATTERNS = (
+    "CDL3WHITESOLDIERS", "CDL3BLACKCROWS", "CDLMORNINGSTAR", "CDLEVENINGSTAR",
+    "CDLENGULFING", "CDLHARAMI", "CDLHAMMER", "CDLINVERTEDHAMMER",
+    "CDLHANGINGMAN", "CDLSHOOTINGSTAR", "CDLDOJI", "CDLPIERCING",
+    "CDLDARKCLOUDCOVER", "CDLTRISTAR",
+)
+
+
+@dataclass
+class FeatureConfig:
+    """特徵計算設定。週期用 tuple；patterns=None 代表全部 61 種、()代表不算型態。"""
+
+    ma_periods: tuple[int, ...] = (5, 10, 20, 60)
+    ema_periods: tuple[int, ...] = ()
+    rsi_periods: tuple[int, ...] = (6, 12, 24)
+    kd: tuple[int, int, int] = (9, 3, 3)        # fastk_period, slowk_period, slowd_period
+    macd: tuple[int, int, int] = (12, 26, 9)    # fast, slow, signal
+    bb: tuple[int, float] = (20, 2.0)           # period, 標準差倍數
+    atr_period: int = 14                        # 0 表示不算
+    vol_ma_periods: tuple[int, ...] = (5, 20)
+    patterns: tuple[str, ...] | None = None     # None=全部；()=不算；否則指定 func 名
+    pattern_prefix: str = "cdl_"
 
 
 def _talib():
@@ -76,62 +130,66 @@ def _ohlcv(df: pd.DataFrame) -> dict[str, np.ndarray]:
     return {c: df[c].astype("float64").to_numpy() for c in ("open", "high", "low", "close", "volume")}
 
 
-def add_indicators(df: pd.DataFrame) -> pd.DataFrame:
-    """在 df 上新增技術指標欄位，回傳新的 DataFrame（不改動原輸入）。"""
+def add_indicators(df: pd.DataFrame, config: FeatureConfig | None = None) -> pd.DataFrame:
+    """依 config 在 df 上新增技術指標欄位，回傳新的 DataFrame（不改動原輸入）。"""
+    config = config or FeatureConfig()
     talib = _talib()
     a = _ohlcv(df)
     close, high, low, volume = a["close"], a["high"], a["low"], a["volume"]
 
     out = df.copy()
 
-    # 均線（收盤 SMA / EMA）
-    for p in MA_PERIODS:
+    for p in config.ma_periods:
         out[f"ma{p}"] = talib.SMA(close, timeperiod=p)
+    for p in config.ema_periods:
         out[f"ema{p}"] = talib.EMA(close, timeperiod=p)
-
-    # RSI
-    for p in RSI_PERIODS:
+    for p in config.rsi_periods:
         out[f"rsi{p}"] = talib.RSI(close, timeperiod=p)
 
-    # KD（台股慣用 9,3,3；TA-Lib STOCH 回傳 slowk / slowd）
-    k, d = talib.STOCH(
-        high, low, close,
-        fastk_period=9, slowk_period=3, slowk_matype=0, slowd_period=3, slowd_matype=0,
-    )
-    out["kd_k"] = k
-    out["kd_d"] = d
+    if config.kd:
+        fastk, slowk, slowd = config.kd
+        k, d = talib.STOCH(
+            high, low, close,
+            fastk_period=fastk, slowk_period=slowk, slowk_matype=0,
+            slowd_period=slowd, slowd_matype=0,
+        )
+        out["kd_k"], out["kd_d"] = k, d
 
-    # MACD（12,26,9）
-    macd, macd_signal, macd_hist = talib.MACD(
-        close, fastperiod=12, slowperiod=26, signalperiod=9
-    )
-    out["macd"] = macd
-    out["macd_signal"] = macd_signal
-    out["macd_hist"] = macd_hist
+    if config.macd:
+        fast, slow, signal = config.macd
+        macd, macd_signal, macd_hist = talib.MACD(
+            close, fastperiod=fast, slowperiod=slow, signalperiod=signal
+        )
+        out["macd"], out["macd_signal"], out["macd_hist"] = macd, macd_signal, macd_hist
 
-    # 布林通道（20,2）
-    bb_upper, bb_mid, bb_lower = talib.BBANDS(
-        close, timeperiod=20, nbdevup=2, nbdevdn=2, matype=0
-    )
-    out["bb_upper"] = bb_upper
-    out["bb_mid"] = bb_mid
-    out["bb_lower"] = bb_lower
+    if config.bb:
+        period, ndev = config.bb
+        upper, mid, lower = talib.BBANDS(close, timeperiod=period, nbdevup=ndev, nbdevdn=ndev, matype=0)
+        out["bb_upper"], out["bb_mid"], out["bb_lower"] = upper, mid, lower
 
-    # ATR（14）與成交量均線
-    out["atr14"] = talib.ATR(high, low, close, timeperiod=14)
-    for p in VOL_MA_PERIODS:
+    if config.atr_period:
+        out[f"atr{config.atr_period}"] = talib.ATR(high, low, close, timeperiod=config.atr_period)
+
+    for p in config.vol_ma_periods:
         out[f"vol_ma{p}"] = talib.SMA(volume, timeperiod=p)
 
     return out
 
 
-def pattern_names() -> list[str]:
+def all_patterns() -> list[str]:
     """回傳 TA-Lib 全部 K 線型態的函式名（CDL 開頭）。"""
     return _talib().get_function_groups()["Pattern Recognition"]
 
 
-def add_patterns(df: pd.DataFrame, prefix: str = "cdl_") -> pd.DataFrame:
-    """新增 TA-Lib 全部 61 種 K 線型態欄位。
+def pattern_options() -> list[tuple[str, str]]:
+    """回傳 (func 名, 中文標籤) 清單，供 UI 挑選（未知中文者用函式名）。"""
+    return [(name, PATTERN_ZH.get(name, name)) for name in all_patterns()]
+
+
+def add_patterns(
+    df: pd.DataFrame, patterns: tuple[str, ...] | list[str] | None = None, prefix: str = "cdl_"
+) -> pd.DataFrame:
+    """新增選定的 K 線型態欄位（patterns=None 代表全部 61 種）。
 
     每欄值為 -100 / 0 / +100：+100 看漲型態、-100 看跌型態、0 未出現。
     欄位名為 prefix + 型態名（去掉 CDL、小寫），例如 cdl_engulfing。
@@ -140,30 +198,33 @@ def add_patterns(df: pd.DataFrame, prefix: str = "cdl_") -> pd.DataFrame:
     a = _ohlcv(df)
     op, high, low, close = a["open"], a["high"], a["low"], a["close"]
 
+    names = list(patterns) if patterns is not None else all_patterns()
     out = df.copy()
-    for name in talib.get_function_groups()["Pattern Recognition"]:
+    for name in names:
         col = prefix + name[len("CDL"):].lower()
         out[col] = getattr(talib, name)(op, high, low, close)
     return out
 
 
-def build_features(df: pd.DataFrame, patterns: bool = True) -> pd.DataFrame:
-    """一次算好技術指標（+ 選配 K 線型態），回傳完整特徵 DataFrame。"""
-    out = add_indicators(df)
-    if patterns:
-        out = add_patterns(out)
+def build_features(df: pd.DataFrame, config: FeatureConfig | None = None) -> pd.DataFrame:
+    """依 config 一次算好技術指標與選定的 K 線型態，回傳完整特徵 DataFrame。"""
+    config = config or FeatureConfig()
+    out = add_indicators(df, config)
+    # patterns=() 表示不算；None 表示全部；否則為指定清單
+    if config.patterns is None or len(config.patterns) > 0:
+        out = add_patterns(out, config.patterns, prefix=config.pattern_prefix)
     return out
 
 
 def describe_patterns(df: pd.DataFrame, prefix: str = "cdl_") -> pd.DataFrame:
     """把已算好型態的資料整理成「哪天出現哪些型態」的易讀表（只列有出現的日子）。
 
-    回傳欄位：date（索引）、direction（看漲/看跌）、patterns（中文型態，逗號分隔）。
+    回傳欄位：date（索引）、direction（看漲/看跌）、patterns（中文型態，頓號分隔）。
     需先經過 add_patterns / build_features。
     """
     zh_by_col = {
         prefix + name[len("CDL"):].lower(): PATTERN_ZH.get(name, name)
-        for name in pattern_names()
+        for name in all_patterns()
     }
     cdl_cols = [c for c in df.columns if c in zh_by_col]
     if not cdl_cols:
