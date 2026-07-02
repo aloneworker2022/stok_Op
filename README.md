@@ -1,6 +1,9 @@
 # stok_Op — 台股 AI 分析專案
 
-股票分析 / AI 學習 / 技術分析專案。第一步：**台股資料下載模組**。
+股票分析 / AI 學習專案，最終目標：**訓練一個強化學習（RL）agent 學會台股操作**。
+
+分層由下往上：**資料下載** → **特徵工程** → **RL 交易環境** → **RL agent（下一步）**。
+目前已完成前三層，並用「傻策略」驗證整條管線含交易成本後可信可跑。
 
 ## 台股資料來源比較
 
@@ -74,20 +77,77 @@ chips = finmind_source.download(
 )
 ```
 
+## 強化學習交易（RL）
+
+目標是讓 agent 自己學會「何時進場、何時空手」。單股・只做多起步。
+
+```python
+from features import dataset
+from features.dataset import FEATURE_COLUMNS
+from envs.trading_env import SingleStockTradingEnv, buy_and_hold_net_worth
+from stock_data import yfinance_source
+
+# 1) 資料 → 特徵（定態化、含技術指標、防前視偏誤）
+df = yfinance_source.download("2330", start="2015-01-01")
+feat = dataset.build_features(df)
+
+# 2) 依日期切分（絕不隨機切），標準化只用訓練段統計量（防資料洩漏）
+split = dataset.split_by_date(feat, train_end="2022-12-31", val_end="2023-12-31")
+scaler = dataset.Standardizer().fit(split.train)
+train = scaler.transform(split.train)
+
+# 3) 建立交易環境（Gymnasium 介面，內含台股交易成本）
+env = SingleStockTradingEnv(train, FEATURE_COLUMNS)
+# 之後就能接 stable-baselines3 的 PPO：model = PPO("MlpPolicy", env).learn(...)
+```
+
+先跑端到端示範（免連網，用合成資料驗證管線）：
+
+```bash
+python examples/rl_demo.py        # 傻策略 vs buy&hold
+python examples/rl_demo.py 2330   # 換成真實台股
+```
+
+### RL 設計重點（為什麼這樣切）
+
+- **只做多、部位 {0,1}**：動作空間最單純，先確認「有沒有訊號」再加複雜度。
+- **交易成本進獎勵**：買 0.1425%、賣 0.1425% + 證交稅 0.3%。不模擬成本的策略是幻覺。
+- **定態特徵**：餵報酬率／比值／0~1 指標，不餵原始股價（非定態學不動、易過擬合）。
+- **防前視 & 防洩漏**：指標只用過去資料；標準化統計量只取訓練段；切分依時間、非隨機。
+- **獎勵 = log(1 + 當日投組淨報酬)**：複利下較穩定。
+- **buy&hold 基準**：任何策略打不贏就沒意義，環境內建對照。
+
 ## 專案結構
 
 ```
-stock_data/
-├── symbols.py          # 台股代號處理（.TW / .TWO）
-├── storage.py          # CSV 快取與增量更新（.meta.json 涵蓋範圍）
-├── yfinance_source.py  # Yahoo Finance 來源
-├── twse_source.py      # 證交所官方 API 來源
-└── finmind_source.py   # FinMind 來源
-download.py             # CLI 入口（增量更新）
+stock_data/             # 資料來源（增量更新 CSV 快取）
+├── symbols.py          #   台股代號處理（.TW / .TWO）
+├── storage.py          #   CSV 快取與增量更新（.meta.json 涵蓋範圍）
+├── yfinance_source.py  #   Yahoo Finance 來源
+├── twse_source.py      #   證交所官方 API 來源
+└── finmind_source.py   #   FinMind 來源
+features/               # 特徵工程
+├── indicators.py       #   技術指標（MA/RSI/MACD/KD/布林，全部因果）
+└── dataset.py          #   RL 特徵矩陣、日期切分、防洩漏標準化
+envs/                   # 強化學習環境
+└── trading_env.py      #   單股・只做多、含交易成本的 Gymnasium 環境
+examples/rl_demo.py     # 端到端示範（傻策略 vs buy&hold）
+tests/                  # pytest（指標因果性、防洩漏、環境與成本）
+download.py             # 資料下載 CLI 入口
+```
+
+## 測試
+
+```bash
+pip install -r requirements-dev.txt
+pytest
 ```
 
 ## 下一步規劃
 
 1. ~~增量更新（只補下載缺少的日期）與本地快取~~ ✅ 已完成
-2. 技術指標計算（MA、KD、RSI、MACD、布林通道）
-3. AI 模型訓練資料集產生（特徵工程 + 標籤）
+2. ~~技術指標計算（MA、KD、RSI、MACD、布林通道）~~ ✅ 已完成
+3. ~~RL 特徵矩陣與交易環境（含交易成本、防前視／洩漏）~~ ✅ 已完成
+4. 接 PPO agent 訓練（stable-baselines3）+ walk-forward 回測與績效指標（Sharpe、最大回撤）
+5. 加入 FinMind 籌碼特徵（三大法人、融資融券）強化狀態表徵
+6. 進階：可多可空、投資組合配置

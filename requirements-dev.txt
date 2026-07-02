@@ -1,0 +1,4 @@
+-r requirements.txt
+pytest>=7.0
+# 下一步接強化學習演算法時再裝（PPO/DQN）：
+# stable-baselines3>=2.0
