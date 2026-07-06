@@ -55,6 +55,8 @@ class SingleStockTradingEnv(gym.Env):
         tax_rate: float = TAX_RATE,
         fee_discount: float = 1.0,
         turnover_penalty: float = 0.0,
+        random_start: bool = False,
+        max_episode_steps: int | None = None,
     ):
         super().__init__()
         if window < 1:
@@ -67,6 +69,10 @@ class SingleStockTradingEnv(gym.Env):
         self.fee_rate = fee_rate * fee_discount
         self.tax_rate = tax_rate
         self.turnover_penalty = turnover_penalty
+        # 訓練用：每個 episode 從隨機日期起步、可限制長度，增加 rollout 多樣性、
+        # 避免只記住單一起點。評估／回測時關掉（預設），完整走一遍。
+        self.random_start = random_start
+        self.max_episode_steps = max_episode_steps
 
         # 拆成 numpy 讓 step 更快；ret_fwd 只用於算 reward，不進 observation
         self._feat = features[self.feature_columns].to_numpy(dtype=np.float32)
@@ -87,7 +93,16 @@ class SingleStockTradingEnv(gym.Env):
     # ------------------------------------------------------------------ #
     def reset(self, *, seed=None, options=None):
         super().reset(seed=seed)
-        self._t = self.window - 1  # 第一個能湊滿 window 的位置
+        first = self.window - 1        # 第一個能湊滿 window 的位置
+        last_startable = self._n - 2   # 至少要能走一步（最後一天沒有明日報酬）
+        if self.random_start and last_startable > first:
+            self._t = int(self.np_random.integers(first, last_startable + 1))
+        else:
+            self._t = first
+        # 這個 episode 的結束界線（走到最後一天，或達到 max_episode_steps）
+        self._episode_end = self._n - 1
+        if self.max_episode_steps is not None:
+            self._episode_end = min(self._episode_end, self._t + self.max_episode_steps)
         self.position = 0
         self.net_worth = 1.0
         return self._obs(), {"net_worth": self.net_worth, "position": self.position}
@@ -119,8 +134,9 @@ class SingleStockTradingEnv(gym.Env):
 
         self._t += 1
         terminated = False
-        truncated = self._t >= self._n - 1  # 最後一天沒有明日報酬
-        obs = self._obs() if not truncated else self._last_obs()
+        truncated = self._t >= self._episode_end  # 走到 episode 界線（最後一天或步數上限）
+        # 此時 _t 一定 <= n-1，_obs() 永遠合法，且能反映實際所在位置
+        obs = self._obs()
         info = {
             "net_worth": self.net_worth,
             "position": self.position,
@@ -133,11 +149,6 @@ class SingleStockTradingEnv(gym.Env):
     # ------------------------------------------------------------------ #
     def _obs(self) -> np.ndarray:
         window_feat = self._feat[self._t - self.window + 1 : self._t + 1].reshape(-1)
-        return np.concatenate([window_feat, [np.float32(self.position)]]).astype(np.float32)
-
-    def _last_obs(self) -> np.ndarray:
-        # truncated 後 _t 已超界，用最後一筆特徵組出合法觀測
-        window_feat = self._feat[self._n - self.window : self._n].reshape(-1)
         return np.concatenate([window_feat, [np.float32(self.position)]]).astype(np.float32)
 
 

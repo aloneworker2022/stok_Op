@@ -108,6 +108,26 @@ python examples/rl_demo.py        # 傻策略 vs buy&hold
 python examples/rl_demo.py 2330   # 換成真實台股
 ```
 
+### 訓練 PPO agent
+
+用 stable-baselines3 的 PPO 學習進出場，並做 walk-forward 評估（訓練／驗證／
+測試三段各自完整回測、與 buy&hold 對照）：
+
+```bash
+pip install -r requirements-dev.txt          # 會裝 stable-baselines3 + torch
+
+python -m agents.train                        # 合成資料，快速煙霧測試
+python -m agents.train 2330 --timesteps 200000
+python -m agents.train 2330 --train-end 2022-12-31 --val-end 2023-12-31 --save ppo_2330
+```
+
+訓練環境用**隨機起點 + 固定 episode 長度**增加樣本多樣性；評估時關掉、完整走一遍。
+輸出每段的最終淨值、年化報酬、夏普值、最大回撤、換手次數，以及對 buy&hold 的超額。
+
+> ⚠️ **看樣本外、多跑幾個 seed 才算數。** RL 做股票極容易在訓練段亮眼、樣本外崩。
+> 合成的隨機漫步資料本來就沒有可學的訊號，agent 打不贏 buy&hold 是正常且正確的
+> ——這也反過來證明管線沒有前視偏誤／資料洩漏（否則測試段會出現假的好績效）。
+
 ### RL 設計重點（為什麼這樣切）
 
 - **只做多、部位 {0,1}**：動作空間最單純，先確認「有沒有訊號」再加複雜度。
@@ -131,8 +151,12 @@ features/               # 特徵工程
 └── dataset.py          #   RL 特徵矩陣、日期切分、防洩漏標準化
 envs/                   # 強化學習環境
 └── trading_env.py      #   單股・只做多、含交易成本的 Gymnasium 環境
+agents/                 # 強化學習 agent
+├── metrics.py          #   績效指標（總報酬/年化/夏普/最大回撤/換手）
+├── backtest.py         #   在環境上回測 policy 或 PPO model，對照 buy&hold
+└── train.py            #   PPO 訓練 + walk-forward 評估 CLI
 examples/rl_demo.py     # 端到端示範（傻策略 vs buy&hold）
-tests/                  # pytest（指標因果性、防洩漏、環境與成本）
+tests/                  # pytest（指標因果性、防洩漏、環境成本、績效指標）
 download.py             # 資料下載 CLI 入口
 ```
 
@@ -148,6 +172,7 @@ pytest
 1. ~~增量更新（只補下載缺少的日期）與本地快取~~ ✅ 已完成
 2. ~~技術指標計算（MA、KD、RSI、MACD、布林通道）~~ ✅ 已完成
 3. ~~RL 特徵矩陣與交易環境（含交易成本、防前視／洩漏）~~ ✅ 已完成
-4. 接 PPO agent 訓練（stable-baselines3）+ walk-forward 回測與績效指標（Sharpe、最大回撤）
-5. 加入 FinMind 籌碼特徵（三大法人、融資融券）強化狀態表徵
-6. 進階：可多可空、投資組合配置
+4. ~~接 PPO agent 訓練（stable-baselines3）+ walk-forward 回測與績效指標~~ ✅ 已完成
+5. 調參與驗證：多 seed 穩健性、超參數搜尋，確認在真實台股上樣本外是否有穩定 edge
+6. 加入 FinMind 籌碼特徵（三大法人、融資融券）強化狀態表徵
+7. 進階：可多可空、投資組合配置

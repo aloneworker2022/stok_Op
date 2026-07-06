@@ -81,6 +81,37 @@ def test_episode_length(ohlcv):
     assert steps == len(feat) - 1
 
 
+def test_random_start_is_reproducible(ohlcv):
+    """同一個 seed 的隨機起點應可重現，不同 seed 通常不同。"""
+    env, _ = _make_env(ohlcv, random_start=True)
+    env.reset(seed=123)
+    t_a = env._t
+    env.reset(seed=123)
+    t_b = env._t
+    assert t_a == t_b
+    starts = {env.reset(seed=s)[0] is not None and env._t for s in range(20)}
+    assert len(starts) > 1  # 至少有出現不同起點
+
+
+def test_max_episode_steps_limits_length(ohlcv):
+    env, _ = _make_env(ohlcv, random_start=False, max_episode_steps=10)
+    env.reset()
+    steps = 0
+    done = False
+    while not done:
+        _, _, term, trunc, _ = env.step(1)
+        steps += 1
+        done = term or trunc
+    assert steps == 10
+
+
+def test_all_long_unchanged_by_new_defaults(ohlcv):
+    """新參數預設關閉：一直滿倉仍等於 buy&hold（回歸保護）。"""
+    env, feat = _make_env(ohlcv)
+    final = _run(env, lambda obs: 1)
+    np.testing.assert_allclose(final, buy_and_hold_net_worth(feat), rtol=1e-9)
+
+
 def test_action_validation(ohlcv):
     env, _ = _make_env(ohlcv)
     env.reset()
